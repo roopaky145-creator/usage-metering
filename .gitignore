@@ -1,0 +1,25 @@
+# Doc 2 A0.1: local customer IDs and generated API keys from scripts/admin are never committed
+scripts/admin/*.state.json
+
+# Maven build output (mvnw and .mvn/ ARE committed)
+target/
+
+# IDEs
+.idea/
+*.iml
+.vscode/
+
+# infra/ (CDK, TypeScript)
+node_modules/
+cdk.out/
+
+# scripts/admin/ (Python 3)
+.venv/
+__pycache__/
+*.pyc
+
+# JVM crash logs, local secrets, OS files
+hs_err_pid*.log
+.env
+.DS_Store
+Thumbs.db
