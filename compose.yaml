@@ -1,0 +1,152 @@
+# Local stack for usage-metering: Doc 2 task A0.2, Doc 1 ADR-006.
+#   docker compose up -d                    kafka (+ topic-init), postgres, dynamodb
+#   docker compose --profile obs up -d      adds grafana/otel-lgtm (about 1-1.5 GB)
+#   docker compose --profile obs down -v    stop everything and delete the data
+# Ports bind to 127.0.0.1 only. Credentials below are for local development only.
+# "kafka healthy" means its listeners accept TCP; topic-init exiting 0 means topics are ready.
+
+name: usage-metering
+
+services:
+  kafka:
+    image: apache/kafka-native:4.4.0
+    # The image runs as uid 1000 and has no /var/lib/kafka/data, so Docker creates the
+    # named volume root-owned and the broker can't write it. Root, locally only.
+    user: root
+    ports:
+      - "127.0.0.1:9092:9092"
+    environment:
+      CLUSTER_ID: "5L6g3nShT-eMCtK--X86sw"          # fixed, so the volume survives restarts
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller         # single-node KRaft
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LISTENERS: INTERNAL://0.0.0.0:19092,EXTERNAL://0.0.0.0:9092,CONTROLLER://0.0.0.0:9093
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka:19092,EXTERNAL://127.0.0.1:9092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: INTERNAL:PLAINTEXT,EXTERNAL:PLAINTEXT,CONTROLLER:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"       # only topic-init creates topics
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_SHARE_COORDINATOR_STATE_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_SHARE_COORDINATOR_STATE_TOPIC_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+    volumes:
+      - kafka-data:/var/lib/kafka/data
+    healthcheck:
+      test: ["CMD-SHELL", "nc -z 127.0.0.1 9092 && nc -z 127.0.0.1 19092"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 15s
+    mem_limit: 768m
+
+  topic-init:                                        # one-shot; the native image has no CLI tools
+    image: apache/kafka:4.4.0
+    depends_on:
+      kafka:
+        condition: service_healthy
+    environment:
+      KAFKA_HEAP_OPTS: "-Xms64m -Xmx256m"
+    entrypoint: ["/bin/bash", "-ec"]
+    command:
+      - |
+        T=/opt/kafka/bin/kafka-topics.sh
+        BS=kafka:19092
+        printf 'default.api.timeout.ms=10000\nrequest.timeout.ms=5000\n' > /tmp/admin.properties
+        # An open port is not a registered broker: retry until the broker accepts the create.
+        create() {
+          for i in $$(seq 1 30); do
+            if $$T --bootstrap-server $$BS --command-config /tmp/admin.properties --create --if-not-exists \
+                 --topic "$$1" --partitions "$$2" --replication-factor 1 --config retention.ms="$$3"; then
+              return 0
+            fi
+            echo "topic-init: $$1 not created yet (attempt $$i/30); retrying in 2 s"
+            sleep 2
+          done
+          echo "topic-init: gave up on $$1" >&2
+          return 1
+        }
+        # --if-not-exists accepts an existing topic as-is, so assert its shape (Doc 1, Kafka).
+        check() {
+          d=$$($$T --bootstrap-server $$BS --command-config /tmp/admin.properties --describe --topic "$$1")
+          echo "$$d"
+          echo "$$d" | grep -Eq "PartitionCount:[[:space:]]*$$2[[:space:]]" || { echo "topic-init: $$1 is not $$2 partitions" >&2; exit 1; }
+          echo "$$d" | grep -q "retention.ms=$$3" || { echo "topic-init: $$1 retention is not $$3 ms" >&2; exit 1; }
+        }
+        # Partitions are fixed at creation; never add partitions later.
+        create usage-events     6 604800000
+        create usage-events.dlt 1 1209600000
+        check  usage-events     6 604800000
+        check  usage-events.dlt 1 1209600000
+        echo "topic-init: done"
+    restart: "no"
+    mem_limit: 512m
+
+  postgres:
+    image: postgres:18.7
+    command: ["postgres", "-c", "timezone=UTC", "-c", "log_timezone=UTC"]   # Doc 1: UTC everywhere
+    ports:
+      - "127.0.0.1:5432:5432"
+    environment:
+      POSTGRES_DB: billing
+      POSTGRES_USER: billing
+      POSTGRES_PASSWORD: billing
+      TZ: UTC
+    volumes:
+      - postgres-data:/var/lib/postgresql             # 18+ image: mount the parent, not .../data
+    healthcheck:
+      # -h 127.0.0.1 stays unhealthy while initdb's socket-only server is running
+      test: ["CMD", "pg_isready", "-U", "billing", "-d", "billing", "-h", "127.0.0.1"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+    mem_limit: 512m
+
+  dynamodb:
+    image: amazon/dynamodb-local:3.3.2
+    # Same as kafka: uid 1000 can't write a root-owned new volume at .../data. Root, locally only.
+    user: root
+    working_dir: /home/dynamodblocal
+    command: ["-jar", "DynamoDBLocal.jar", "-sharedDb", "-dbPath", "/home/dynamodblocal/data"]
+    ports:
+      - "127.0.0.1:8000:8000"
+    environment:
+      JAVA_TOOL_OPTIONS: "-Xms64m -Xmx256m"
+    volumes:
+      - dynamodb-data:/home/dynamodblocal/data
+    healthcheck:
+      # A real ListTables call: healthy only when the engine answers 200. Local accepts any signature.
+      test: ["CMD", "curl", "-sf", "-o", "/dev/null", "-X", "POST", "http://127.0.0.1:8000",
+             "-H", "Content-Type: application/x-amz-json-1.0",
+             "-H", "X-Amz-Target: DynamoDB_20120810.ListTables",
+             "-H", "Authorization: AWS4-HMAC-SHA256 Credential=local/20261208/us-east-1/dynamodb/aws4_request, SignedHeaders=host, Signature=local",
+             "-d", "{}"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+    mem_limit: 512m
+
+  lgtm:
+    image: grafana/otel-lgtm:0.42.0
+    profiles: [obs]
+    ports:
+      - "127.0.0.1:3000:3000"    # Grafana
+      - "127.0.0.1:4317:4317"    # OTLP gRPC
+      - "127.0.0.1:4318:4318"    # OTLP HTTP, where the apps send under the obs Spring profile
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "-o", "/dev/null", "http://127.0.0.1:3000/api/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 8
+      start_period: 30s
+    mem_limit: 1536m
+
+volumes:
+  kafka-data:
+  postgres-data:
+  dynamodb-data:
