@@ -149,6 +149,8 @@ job uses `current_date`).
 - Echo `Idempotency-Key` on every response, errors included.
 - Budget items carry `fencedThrough`. `Fence` is guarded by `attribute_exists(pk)`, so it never upserts by
   accident. A budget item with no `limitNanos` answers 503 `budget_unavailable`.
+- When the budget item is missing, the sweeper creates it in one write: a `PutItem` with `attribute_not_exists(pk)`
+  that already carries `fencedThrough`. It retries the guarded `Fence` only if a live call's Create wins that race.
 - The sweeper is resumable and handles `EXPIRED` items in `open-by-due`.
 - TTL is on `expiresAt` in both tables.
 - Slice 4 adds the `budgets-by-month` GSI and a 5-minute hold audit with a 4.5-minute alarm.
