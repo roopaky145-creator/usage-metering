@@ -5,9 +5,9 @@ Usage metering, spend limits and billing for an AI API. Two Spring Boot apps sha
 
 ## The spec
 - **Doc 1 is the spec; if your suggestion contradicts it, stop and say so.** Doc 1 is *Usage Metering & Spend
-  Limits — Architecture Decision Log*. Tab 1 holds ADR-001 to ADR-011 (accepted), ADR-012 (proposed) and the five
-  invariants; tab 2, "Step 3 · Architecture (locked)", holds the schemas, update expressions, topics, REST
-  contracts and package rules. Anything it fixes changes only through a new ADR.
+  Limits — Architecture Decision Log*. Tab 1, "Decision log", holds ADR-001 to ADR-011 (accepted), ADR-012
+  (proposed) and the five invariants; tab 2, "Step 3 · Architecture (locked)", holds the schemas, update
+  expressions, topics, REST contracts and package rules. Anything it fixes changes only through a new ADR.
 - Doc 2, *Team Ownership & Workload Split Plan*, sets package owners, task IDs, the Git workflow and the Mastery Gate.
 - Neither doc is in this repo. Never rebuild an update expression, schema, setting, status code or timeout from
   memory: ask for the Doc 1 excerpt.
@@ -126,8 +126,8 @@ job uses `current_date`).
   - On a failed condition, branch on the item ALL_OLD returned. Never re-read that same item to learn why: a later
     read costs a read unit and can show a newer state.
   - The reads Doc 1 prescribes stay: the stored response `resp#<rid>#<attemptId>` for a replay; `cust#<customerId>`,
-    read directly and never from the cache, when a Reserve finds no budget item and creates it; and the sweeper's
-    and republisher's strongly consistent `GetItem` before they act.
+    read directly and never from the cache, when a Reserve or the sweeper's `Fence` finds no budget item and
+    creates it; and the sweeper's and republisher's strongly consistent `GetItem` before they act.
   - Apart from a month's first call, an AI call on a warm cache makes no DynamoDB reads before Bedrock, only the
     Claim and Reserve writes.
 - **edge** answers the client only after Record commits. It publishes to Kafka and acknowledges only after Settle
@@ -143,8 +143,9 @@ job uses `current_date`).
 **ADR-008, spend path**
 - Judge every failed conditional write by its `ALL_OLD` item. If `ALL_OLD` shows the caller's own write already
   applied, that is success.
-- Never release a hold after `Record` is sent. If its outcome is unknown, keep the hold and answer 503
-  `outcome_unknown`.
+- Before `Record` is sent, an unknown Bedrock outcome (`unknownOutcome`) still releases the hold and answers 504
+  or 502. Once `Record` is sent, never release the hold: if `Record` gets no response after the SDK's 3 attempts,
+  write nothing more and answer 503 `outcome_unknown`. The sweeper or the republisher finishes the attempt.
 - Echo `Idempotency-Key` on every response, errors included.
 - Budget items carry `fencedThrough`. `Fence` is guarded by `attribute_exists(pk)`, so it never upserts by
   accident. A budget item with no `limitNanos` answers 503 `budget_unavailable`.
@@ -163,10 +164,11 @@ job uses `current_date`).
   `bootstrap.resolve.timeout.ms=0`.
 - Startup runs a fatal, broker-free check: a throwaway producer with `bootstrap.servers=127.0.0.1:9`, closed with
   `Duration.ZERO`. The real producer is created lazily, and Kafka is excluded from readiness.
-- The republisher republishes after 45 s.
+- The republisher republishes attempts pending longer than 45 s.
 - Spend limits cap AI calls only.
 - All 5 catalog endpoints run the tier-vs-list-price check, answering 422, under meter locks (`FOR UPDATE` /
-  `SELECT ... FOR SHARE`).
+  `SELECT ... FOR SHARE`). The `FOR SHARE` endpoints compare tiers against the `list_price_nanos` that their
+  `SELECT ... FOR SHARE` returned, never an earlier read.
 - Subscription `PUT` takes `planCode`.
 
 ## Observability (ADR-006; Doc 2 A0.4, B0.4)
@@ -187,9 +189,9 @@ member set with `ProblemDetail.setProperty`), and a test asserts it, so a mapper
 `properties`.
 
 **ADR-011** (auth and plans, accepted in Doc 1):
-- A valid key used outside its scope gets 403 `insufficient_scope` (an `ai` key on `/v1/usage`, a `usage:write`
-  key on `/v1/ai/complete`). Scope is checked before customer suspension, which gets 403 `customer_suspended`.
-  401 `unauthorized` stays for a missing, unknown or revoked key.
+- `ai` keys call `/v1/ai/complete` and `/v1/spend`; `usage:write` keys call `/v1/usage`. A valid key used
+  outside its scope gets 403 `insufficient_scope`, checked before 403 `customer_suspended`. 401 `unauthorized`
+  stays for a missing, unknown or revoked key.
 - `POST /v1/plans` with a duplicate `plan.code` gets 409 `plan_already_exists`, mapped from SQLSTATE 23505.
 
 ## Banned
