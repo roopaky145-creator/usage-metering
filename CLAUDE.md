@@ -5,9 +5,9 @@ Usage metering, spend limits and billing for an AI API. Two Spring Boot apps sha
 
 ## The spec
 - **Doc 1 is the spec; if your suggestion contradicts it, stop and say so.** Doc 1 is *Usage Metering & Spend
-  Limits — Architecture Decision Log*. Tab 1 holds ADR-001 to ADR-007 and the four invariants; tab 2, "Step 3 ·
-  Architecture (locked)", holds the schemas, update expressions, topics, REST contracts and package rules.
-  Anything it fixes changes only through a new ADR.
+  Limits — Architecture Decision Log*. Tab 1 holds ADR-001 to ADR-011 (accepted), ADR-012 (proposed) and the five
+  invariants; tab 2, "Step 3 · Architecture (locked)", holds the schemas, update expressions, topics, REST
+  contracts and package rules. Anything it fixes changes only through a new ADR.
 - Doc 2, *Team Ownership & Workload Split Plan*, sets package owners, task IDs, the Git workflow and the Mastery Gate.
 - Neither doc is in this repo. Never rebuild an update expression, schema, setting, status code or timeout from
   memory: ask for the Doc 1 excerpt.
@@ -77,11 +77,13 @@ Every Java package sits under `dev.usagemetering`. Each app has one ArchUnit tes
   `@SpringBootApplication` class. Subpackages inject `java.time.Clock` and `JsonMapper` and never import the root
   class, so ArchUnit and the cycle check stay green.
 
-## Invariants (Doc 1): every change must keep all four
+## Invariants (Doc 1): every change must keep all five
 - For every customer, available + held + spent = limit after every write, where held is the sum of open holds.
 - Every completed AI call reaches Kafka at least once, and billing counts it exactly once.
 - Dedup keys are kept at least as long as the maximum accepted lateness.
 - Each app owns one datastore, and Kafka is the only link between the apps.
+- Hold liveness (ADR-008): every open hold belongs to a live attempt, meaning its usage item is `IN_PROGRESS` with
+  that `attemptId`, or `COMPLETED` and still pending.
 
 ## Conventions
 - **Money:** every amount is a `long` count of nano-dollars (10⁻⁹ USD): `bigint` in PostgreSQL, a number in
@@ -137,6 +139,36 @@ job uses `current_date`).
 - **Schema:** `V1__core.sql` and `V2__late_data.sql` are Doc 1's text verbatim, and Hibernate runs with
   `ddl-auto=validate`. Map unique-key races from SQLSTATE 23505, never check-then-insert.
 
+## ADR-008 to ADR-010 rules (Doc 1, accepted)
+**ADR-008, spend path**
+- Judge every failed conditional write by its `ALL_OLD` item. If `ALL_OLD` shows the caller's own write already
+  applied, that is success.
+- Never release a hold after `Record` is sent. If its outcome is unknown, keep the hold and answer 503
+  `outcome_unknown`.
+- Echo `Idempotency-Key` on every response, errors included.
+- Budget items carry `fencedThrough`. `Fence` is guarded by `attribute_exists(pk)`, so it never upserts by
+  accident. A budget item with no `limitNanos` answers 503 `budget_unavailable`.
+- The sweeper is resumable and handles `EXPIRED` items in `open-by-due`.
+- TTL is on `expiresAt` in both tables.
+- Slice 4 adds the `budgets-by-month` GSI and a 5-minute hold audit with a 4.5-minute alarm.
+
+**ADR-009, dedup**
+- A `/v1/usage` event's identity is its `event_id` alone, for 10 days.
+- `usage_dedup` has `PRIMARY KEY (event_id, event_date)` in V1 and V2. V1 adds the `usage_dedup_event_date`
+  index; V2 renames `usage_dedup_pkey` to `usage_dedup_plain_pkey`.
+- Consumer Step 1 deduplicates within the poll, then probes `usage_dedup` across live partitions, then inserts.
+
+**ADR-010, producer and catalog**
+- Producer: `request.timeout.ms=10000`, `delivery.timeout.ms=30000`, `linger.ms=5`,
+  `bootstrap.resolve.timeout.ms=0`.
+- Startup runs a fatal, broker-free check: a throwaway producer with `bootstrap.servers=127.0.0.1:9`, closed with
+  `Duration.ZERO`. The real producer is created lazily, and Kafka is excluded from readiness.
+- The republisher republishes after 45 s.
+- Spend limits cap AI calls only.
+- All 5 catalog endpoints run the tier-vs-list-price check, answering 422, under meter locks (`FOR UPDATE` /
+  `SELECT ... FOR SHARE`).
+- Subscription `PUT` takes `planCode`.
+
 ## Observability (ADR-006; Doc 2 A0.4, B0.4)
 - `spring-boot-starter-opentelemetry` (Micrometer over OTLP). Apps send OTLP to `localhost:4318` everywhere: the
   Grafana LGTM container locally, the ADOT collector sidecar on AWS. Logs go to stdout.
@@ -154,10 +186,11 @@ never on status alone: 403 has two codes. `code` is a top-level member of the pr
 member set with `ProblemDetail.setProperty`), and a test asserts it, so a mapper change can't nest it under
 `properties`.
 
-**ADR-008** was decided Dec 7 (Doc 2, Slice 1) and goes into Doc 1 before A1.2 merges:
+**ADR-011** (auth and plans, accepted in Doc 1):
 - A valid key used outside its scope gets 403 `insufficient_scope` (an `ai` key on `/v1/usage`, a `usage:write`
-  key on `/v1/ai/complete`). 401 `unauthorized` stays for a missing, unknown or revoked key.
-- `POST /v1/plans` with a duplicate `plan.code` gets 409 `plan_already_exists`.
+  key on `/v1/ai/complete`). Scope is checked before customer suspension, which gets 403 `customer_suspended`.
+  401 `unauthorized` stays for a missing, unknown or revoked key.
+- `POST /v1/plans` with a duplicate `plan.code` gets 409 `plan_already_exists`, mapped from SQLSTATE 23505.
 
 ## Banned
 - Lombok (Enforcer fails the build)
@@ -169,7 +202,7 @@ member set with `ProblemDetail.setProperty`), and a test asserts it, so a mapper
   (`com.fasterxml.jackson.annotation`); we plan none, because records map by component name. If you think you need
   one, raise it in review.
 - Also not used (ADR-003, ADR-006): Redpanda, Kinesis, SQS, Lambda on the hot path, the DynamoDB Enhanced Client.
-  No lease code before ADR-009 is accepted.
+  No lease code before ADR-012 is accepted.
 
 ## Change tiers (Doc 2, Section 5): stop and flag before touching
 - **Tier 1, ADR + both sign-offs:** DynamoDB keys, attributes, update expressions, conditions and GSIs; Flyway
