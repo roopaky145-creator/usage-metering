@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "eventId": "0193d6a2-5c4e-7b21-9f3a-1c2d3e4f5a6b",
+  "type": "ai.call",
+  "customerId": "0193d6a0-11aa-7bbb-8ccc-2233445566ff",
+  "eventTime": "2027-01-15T10:22:31.123Z",
+  "source": "edge",
+  "lines": [
+    { "meter": "nova-micro.input_tokens",  "quantity": 1840, "costNanos": 64400 },
+    { "meter": "nova-micro.output_tokens", "quantity": 412,  "costNanos": 57680 }
+  ],
+  "priceVersion": 3,
+  "attemptNo": 1
+}

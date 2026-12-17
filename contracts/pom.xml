@@ -10,5 +10,34 @@
   </parent>
   <artifactId>contracts</artifactId>
   <name>contracts</name>
-  <!-- Doc 1/Doc 2: zero dependencies, not even test-scoped. A0.8 adds the bannedDependencies rule. -->
+
+  <!-- Doc 1 package rules: contracts depends on the JDK only. Doc 2: no dependencies, not even
+       test-scoped, so this POM has no <dependencies> section and the rule below fails the build if one appears. -->
+  <build>
+    <plugins>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-enforcer-plugin</artifactId>
+        <executions>
+          <!-- Its own execution, beside the parent's enforce-stack, so neither rule set changes the other. -->
+          <execution>
+            <id>enforce-zero-dependencies</id>
+            <goals>
+              <goal>enforce</goal>
+            </goals>
+            <configuration>
+              <rules>
+                <bannedDependencies>
+                  <excludes>
+                    <exclude>*</exclude>
+                  </excludes>
+                  <message>contracts depends on the JDK only (Doc 1): no dependencies, not even test-scoped.</message>
+                </bannedDependencies>
+              </rules>
+            </configuration>
+          </execution>
+        </executions>
+      </plugin>
+    </plugins>
+  </build>
 </project>

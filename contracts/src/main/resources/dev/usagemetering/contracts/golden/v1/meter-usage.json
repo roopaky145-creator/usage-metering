@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "eventId": "9c4b7e1a-2f63-0d85-a1e7-3b6c5d9f8e20",
+  "type": "meter.usage",
+  "customerId": "0193d6a0-11aa-7bbb-8ccc-2233445566ff",
+  "eventTime": "2027-01-15T10:00:00Z",
+  "source": "edge",
+  "lines": [
+    { "meter": "storage.gb_hours", "quantity": 12 }
+  ]
+}
