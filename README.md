@@ -26,7 +26,8 @@ usage-metering/
 ├── loadtest/            JMeter .jmx plans and the WireMock model's mappings
 └── .github/workflows/   verify, cdk synth and tests, deploy behind manual approval
 ```
-Build: `./mvnw verify` (Docker running for Testcontainers).
+Build: `./mvnw verify` (Docker running for Testcontainers). CI runs `./mvnw -B verify` on Corretto 25 for every
+pull request (`.github/workflows/ci.yml`).
 
 ## Workstation (Doc 2, Section 7)
 Windows with WSL2 Ubuntu (`.wslconfig`: 7 GB memory, 4 GB swap), Docker Desktop on the WSL2 backend with
@@ -37,6 +38,6 @@ filesystem — never under `/mnt/c`.
 - `develop` is the default branch. Every change reaches it through a PR the other person approves after the Mastery Gate; squash merge.
 - `main` moves only at an integration checkpoint, by a merge from `develop`, then an annotated tag `v0.N.0`.
 - Branches: `roopak/...`, `himanshu/...`, `joint/...`, `adr/NNN-...` — at most 3 days old, rebased on `develop` daily, one task ID per branch.
-- PR titles start with the task ID (e.g. `A0.2 compose stack`); Tier 1 and Tier 2 changes carry the `[CONTRACT CHANGE]` prefix.
+- PR titles start with the task ID (e.g. `A0.2 compose stack`); Tier 1 and Tier 2 changes carry the `[CONTRACT CHANGE]` prefix. The `contract-guard` check fails a PR that changes a guarded path (listed in `.github/scripts/contract-guard.sh`) without it.
 - Commits follow Conventional Commits with the package as scope, e.g. `feat(edge.store): reserve with ALL_OLD branches`.
 - Nobody merges their own PR.
