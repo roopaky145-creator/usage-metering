@@ -18,13 +18,14 @@
 | Concurrent writer | |
 
 ### Invariants touched
-<!-- Which of Doc 1's four invariants (or none), and the test name that proves each one still holds. -->
+<!-- Which of Doc 1's five invariants (or none), and the test name that proves each one still holds. -->
 | Invariant (Doc 1) | Touched? | Proving test |
 |---|---|---|
 | For every customer, available + held + spent = limit after every write, where held is the sum of open holds. | | |
 | Every completed AI call reaches Kafka at least once, and billing counts it exactly once. | | |
 | Dedup keys are kept at least as long as the maximum accepted lateness. | | |
 | Each app owns one datastore, and Kafka is the only link between the apps. | | |
+| Hold liveness (ADR-008): every open hold belongs to a live attempt, meaning its usage item is `IN_PROGRESS` with that `attemptId`, or `COMPLETED` and still pending. | | |
 
 ### Conditional writes (DynamoDB)
 <!-- The condition expression, what ALL_OLD returns when it fails, which branch handles that, and why a retry is safe. Or "not applicable". -->
