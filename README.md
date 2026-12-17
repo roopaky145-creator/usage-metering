@@ -26,7 +26,7 @@ usage-metering/
 ├── loadtest/            JMeter .jmx plans and the WireMock model's mappings
 └── .github/workflows/   verify, cdk synth and tests, deploy behind manual approval
 ```
-Build: `./mvnw verify` (once the reactor lands in B0.2).
+Build: `./mvnw verify` (Docker running for Testcontainers).
 
 ## Workstation (Doc 2, Section 7)
 Windows with WSL2 Ubuntu (`.wslconfig`: 7 GB memory, 4 GB swap), Docker Desktop on the WSL2 backend with
