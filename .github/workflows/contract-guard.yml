@@ -1,0 +1,43 @@
+# A0.10 (Doc 2, Section 5): fails a pull request that changes a Tier 1 or Tier 2 path
+# unless its title carries [CONTRACT CHANGE]. Runs on every pull request, whatever its
+# base branch. It lives apart from ci.yml because it must re-run when only the title
+# changes ("edited") without rebuilding the reactor; skipping verify on edits instead
+# would be unsafe, since a skipped job reports success and hides an earlier failure.
+name: contract-guard
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+
+permissions:
+  contents: read
+
+# Edits can land seconds apart: the newest run is the one that counts.
+concurrency:
+  group: contract-guard-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  contract-guard:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    defaults:
+      run:
+        # Naming bash adds -o pipefail: a failed git diff fails the step
+        # instead of handing the guard an empty list.
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # The PR's merge commit and its parents; HEAD^1 is the base branch tip.
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Self-test the guard
+        run: bash .github/scripts/contract-guard-test.sh
+      - name: Check the title against the changed paths
+        env:
+          # Through env, never an expression inside run: a PR title is untrusted input.
+          PR_TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          git -c core.quotePath=false diff --name-only --no-renames HEAD^1 HEAD \
+            | bash .github/scripts/contract-guard.sh
