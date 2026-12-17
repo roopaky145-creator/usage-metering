@@ -1,0 +1,39 @@
+# A0.10 (Doc 2, Slice 0): build and test the reactor on Amazon Corretto 25 (ADR-006).
+# Runs on every pull request, whatever its base branch, so PRs into the joint branch are
+# checked too, and on pushes to develop and main. No paths filter: a required check that
+# never reports leaves the PR waiting forever.
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [develop, main]
+
+permissions:
+  contents: read
+
+# A newer push to the same PR cancels the run it supersedes. Runs on develop and main
+# always finish, so every merged commit gets a result.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      # cache: maven caches ~/.m2/repository, keyed on every pom.xml and the wrapper
+      # properties. In setup-java v6 it also caches the wrapper's Maven
+      # (~/.m2/wrapper/dists) and, through cache-jdk's default, the downloaded JDK.
+      - uses: actions/setup-java@v6
+        with:
+          distribution: corretto
+          java-version: '25'
+          cache: maven
+      # Testcontainers tests use the runner's Docker; CI never starts compose.yaml.
+      - name: Build and test
+        run: ./mvnw -B verify
