@@ -1,0 +1,80 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+
+  <!-- ADR-006: Spring Boot 4.2.x manages every library and plugin version it knows. -->
+  <parent>
+    <groupId>org.springframework.boot</groupId>
+    <artifactId>spring-boot-starter-parent</artifactId>
+    <version>4.2.0</version>
+    <relativePath/>
+  </parent>
+
+  <groupId>dev.usagemetering</groupId>
+  <artifactId>usage-metering</artifactId>
+  <version>0.1.0-SNAPSHOT</version>
+  <packaging>pom</packaging>
+  <name>usage-metering</name>
+
+  <modules>
+    <module>contracts</module>
+    <module>edge</module>
+    <module>billing</module>
+  </modules>
+
+  <properties>
+    <!-- ADR-006: Java 25 on Corretto 25. Boot's parent turns this into maven.compiler.release. -->
+    <java.version>25</java.version>
+    <!-- CLAUDE.md "Pin UTC": backstop for Surefire and Failsafe; the LauncherSessionListener (A0.4/A0.9) is the primary pin. -->
+    <argLine>-Duser.timezone=UTC</argLine>
+    <!-- ADR-006 libraries the Boot BOM doesn't manage get one property here, added with their first use. -->
+  </properties>
+
+  <build>
+    <plugins>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-enforcer-plugin</artifactId>
+        <executions>
+          <execution>
+            <id>enforce-stack</id>
+            <goals>
+              <goal>enforce</goal>
+            </goals>
+            <configuration>
+              <rules>
+                <requireJavaVersion>
+                  <version>[25,26)</version>
+                  <message>ADR-006: build with Java 25 (Amazon Corretto 25).</message>
+                </requireJavaVersion>
+                <requireMavenVersion>
+                  <version>[3.9,)</version>
+                  <message>Use ./mvnw, which pins Maven 3.10.3.</message>
+                </requireMavenVersion>
+                <bannedDependencies>
+                  <excludes>
+                    <exclude>org.projectlombok:lombok</exclude>
+                  </excludes>
+                  <searchTransitive>true</searchTransitive>
+                  <message>CLAUDE.md bans Lombok.</message>
+                </bannedDependencies>
+              </rules>
+            </configuration>
+          </execution>
+        </executions>
+      </plugin>
+      <!-- Surefire: unit tests (*Test, *Tests) in the test phase. Activated with Boot's version and defaults. -->
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-surefire-plugin</artifactId>
+      </plugin>
+      <!-- Failsafe: Testcontainers tests (*IT) in integration-test and verify. Boot's parent binds both goals. -->
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-failsafe-plugin</artifactId>
+      </plugin>
+    </plugins>
+  </build>
+</project>
