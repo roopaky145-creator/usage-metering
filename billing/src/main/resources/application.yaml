@@ -1,0 +1,59 @@
+# billing, Doc 2 A0.9. Each value cites the Doc 1 row or CLAUDE.md rule it implements.
+spring:
+  application:
+    name: billing                       # also OpenTelemetry's service.name
+  profiles:
+    default: consumer,api               # ADR-005: both roles in one JVM on a laptop; AWS sets SPRING_PROFILES_ACTIVE
+  threads:
+    virtual:
+      enabled: true                     # ADR-006: Spring MVC on virtual threads
+  datasource:                           # compose.yaml's local PostgreSQL 18; AWS overrides through the environment (B4.2)
+    url: jdbc:postgresql://127.0.0.1:5432/billing
+    username: billing
+    password: billing
+    hikari:
+      connection-init-sql: SET TIME ZONE 'UTC'   # CLAUDE.md "Pin UTC": PgJDBC sends the JVM's zone otherwise
+  jpa:
+    open-in-view: false                 # no lazy loading while rendering; api loads inside its transactions
+    hibernate:
+      ddl-auto: none                    # validate only under api (application-api.yaml): the consumer is plain JDBC (ADR-005)
+    properties:
+      hibernate.jdbc.time_zone: UTC     # CLAUDE.md "Pin UTC"
+  flyway:
+    enabled: false                      # on only under api (application-api.yaml): Doc 2 B4.2, "Flyway runs at api start"
+  kafka:
+    bootstrap-servers: 127.0.0.1:9092   # compose.yaml; the consumer's settings arrive with B1.3
+  jackson:                              # stated, not trusted to defaults (CLAUDE.md); Boot's JsonMapper is billing's only mapper
+    default-property-inclusion: non_null      # absent, never null, in events and REST alike
+    deserialization:
+      fail-on-unknown-properties: false       # Doc 1: consumers ignore unknown fields
+      accept-float-as-int: false              # a fractional quantity fails instead of truncating (A0.8 handoff)
+    datatype:
+      datetime:
+        write-dates-as-timestamps: false      # Doc 1: RFC 3339 strings in JSON
+
+server:
+  port: 8081                            # edge has 8080; both run on one laptop
+
+management:
+  endpoint:
+    health:
+      probes:
+        enabled: true                   # /actuator/health/{liveness,readiness}; Boot 4.2's default, stated, not trusted
+  # OTLP export stays off unless the obs Spring profile is on (application-obs.yaml), so a run without LGTM
+  # logs no connection-refused errors: the same switch as edge (Doc 2 A0.9, CLAUDE.md).
+  opentelemetry:
+    map-environment-variables: false    # obs is the only switch: otherwise Boot 4.2 maps OTEL_* env vars onto these keys,
+                                        # ahead of this file, the profile and the command line
+  otlp:
+    metrics:
+      export:
+        enabled: false
+  tracing:
+    export:
+      otlp:
+        enabled: false                  # the exporter only; management.tracing.export.enabled also gates the W3C propagators
+  logging:
+    export:
+      otlp:
+        enabled: false                  # ADR-006: logs go to stdout (awslogs on AWS), never over OTLP
