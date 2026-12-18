@@ -10,4 +10,78 @@
   </parent>
   <artifactId>edge</artifactId>
   <name>edge</name>
+
+  <dependencies>
+    <!-- Doc 2 A0.4 / ADR-006: Spring MVC on virtual threads, actuator, Micrometer over OTLP. Versions: Boot BOM. -->
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-webmvc</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-actuator</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-opentelemetry</artifactId>
+    </dependency>
+    <!-- Doc 1: UsageEvent, UsageLine, the JSON Schema and the golden samples -->
+    <dependency>
+      <groupId>dev.usagemetering</groupId>
+      <artifactId>contracts</artifactId>
+      <version>${project.version}</version>
+    </dependency>
+
+    <!-- Each starter's -test twin (CLAUDE.md, Boot 4 habits): JUnit 6, AssertJ, @JsonTest, RestTestClient,
+         @AutoConfigureMetrics and @AutoConfigureTracing -->
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-webmvc-test</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-actuator-test</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-opentelemetry-test</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <!-- CLAUDE.md "Pin UTC": the LauncherSessionListener API, versioned by the JUnit BOM that Boot imports -->
+    <dependency>
+      <groupId>org.junit.platform</groupId>
+      <artifactId>junit-platform-launcher</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <!-- ADR-006 ArchUnit with its JUnit 6 engine; the Boot BOM doesn't manage it, so the parent's property -->
+    <dependency>
+      <groupId>com.tngtech.archunit</groupId>
+      <artifactId>archunit-junit6</artifactId>
+      <version>${archunit.version}</version>
+      <scope>test</scope>
+    </dependency>
+  </dependencies>
+
+  <build>
+    <plugins>
+      <!-- An executable jar. Only the apps declare it, never the parent. -->
+      <plugin>
+        <groupId>org.springframework.boot</groupId>
+        <artifactId>spring-boot-maven-plugin</artifactId>
+      </plugin>
+      <!-- Compile every package-info.java, even one without annotations, so EdgeArchitectureTest sees Doc 1's
+           six packages before they hold code. ArchUnit's archRule.failOnEmptyShould stays on. -->
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-compiler-plugin</artifactId>
+        <configuration>
+          <compilerArgs combine.children="append">
+            <arg>-Xpkginfo:always</arg>
+          </compilerArgs>
+        </configuration>
+      </plugin>
+    </plugins>
+  </build>
 </project>
