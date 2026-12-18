@@ -1,0 +1,18 @@
+# Spring profile obs (CLAUDE.md, Observability): OTLP over HTTP to localhost:4318. Locally that is Grafana LGTM
+# (docker compose --profile obs up -d); on AWS, the ADOT sidecar (SPRING_PROFILES_ACTIVE=obs).
+# Per-signal endpoints, not management.opentelemetry.otlp.endpoint, so OTLP logs have no endpoint here either.
+management:
+  otlp:
+    metrics:
+      export:
+        enabled: true
+        url: http://localhost:4318/v1/metrics
+  tracing:
+    export:
+      otlp:
+        enabled: true
+  opentelemetry:
+    tracing:
+      export:
+        otlp:
+          endpoint: http://localhost:4318/v1/traces
