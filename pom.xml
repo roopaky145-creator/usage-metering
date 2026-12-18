@@ -32,7 +32,24 @@
     <!-- ADR-006 libraries the Boot BOM doesn't manage get one property here, added with their first use. -->
     <!-- ArchUnit (ADR-006 tests). 1.5.x adds the JUnit 6 engine (archunit-junit6) and reads Java 25 class files. -->
     <archunit.version>1.5.1</archunit.version>
+    <!-- AWS SDK for Java v2 (ADR-006): DynamoDB now, Bedrock (A2.4) and SSM (B4.6) later, all from one BOM.
+         Apache5HttpClient is its default sync client from 2.46.0. -->
+    <awssdk.version>2.61.3</awssdk.version>
   </properties>
+
+  <!-- The SDK's BOM manages software.amazon.awssdk artifacts only, so it overlaps nothing in Boot's BOM.
+       Importing it adds no dependency to any module. -->
+  <dependencyManagement>
+    <dependencies>
+      <dependency>
+        <groupId>software.amazon.awssdk</groupId>
+        <artifactId>bom</artifactId>
+        <version>${awssdk.version}</version>
+        <type>pom</type>
+        <scope>import</scope>
+      </dependency>
+    </dependencies>
+  </dependencyManagement>
 
   <build>
     <plugins>
@@ -58,9 +75,14 @@
                 <bannedDependencies>
                   <excludes>
                     <exclude>org.projectlombok:lombok</exclude>
+                    <!-- Every SDK service module inherits netty-nio-client at runtime scope. Boot's BOM would force
+                         Netty 4.2 onto it, so a module using the SDK excludes it. apache-client is the deprecated
+                         Apache 4 client. -->
+                    <exclude>software.amazon.awssdk:apache-client</exclude>
+                    <exclude>software.amazon.awssdk:netty-nio-client</exclude>
                   </excludes>
                   <searchTransitive>true</searchTransitive>
-                  <message>CLAUDE.md bans Lombok.</message>
+                  <message>CLAUDE.md bans Lombok. ADR-006: the AWS SDK's only HTTP client is Apache5HttpClient (apache5-client); exclude netty-nio-client from SDK service modules.</message>
                 </bannedDependencies>
               </rules>
             </configuration>
