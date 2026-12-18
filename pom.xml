@@ -30,6 +30,8 @@
     <!-- CLAUDE.md "Pin UTC": backstop for Surefire and Failsafe; the LauncherSessionListener (A0.4/A0.9) is the primary pin. -->
     <argLine>-Duser.timezone=UTC</argLine>
     <!-- ADR-006 libraries the Boot BOM doesn't manage get one property here, added with their first use. -->
+    <!-- ArchUnit (ADR-006 tests). 1.5.x adds the JUnit 6 engine (archunit-junit6) and reads Java 25 class files. -->
+    <archunit.version>1.5.1</archunit.version>
   </properties>
 
   <build>

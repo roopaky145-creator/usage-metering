@@ -1,0 +1,41 @@
+# edge, Doc 2 A0.4. Each value cites the Doc 1 row or CLAUDE.md rule it implements.
+spring:
+  application:
+    name: edge                          # also OpenTelemetry's service.name
+  threads:
+    virtual:
+      enabled: true                     # ADR-006: Spring MVC on virtual threads
+  lifecycle:
+    timeout-per-shutdown-phase: 90s     # Doc 1 timeouts: graceful shutdown 90 s in Spring, inside ECS stopTimeout 120 s
+  jackson:                              # stated, not trusted to defaults (CLAUDE.md); Boot's JsonMapper is edge's only mapper
+    default-property-inclusion: non_null      # absent, never null: the v1 schema forbids null on meter.usage
+    deserialization:
+      fail-on-unknown-properties: false       # Doc 1: consumers ignore unknown fields
+      accept-float-as-int: false              # a fractional quantity fails instead of truncating (A0.8 handoff)
+    datatype:
+      datetime:
+        write-dates-as-timestamps: false      # Doc 1: RFC 3339 strings in JSON
+
+server:
+  shutdown: graceful                    # Boot's default, stated because the 90 s above depends on it
+  tomcat:
+    keep-alive-timeout: 90s             # Doc 1 timeouts: above the load balancer's 75 s idle timeout
+
+# OTLP export stays off unless the obs Spring profile is on (application-obs.yaml), so a run without LGTM
+# logs no connection-refused errors (Doc 2 A0.4, CLAUDE.md).
+management:
+  opentelemetry:
+    map-environment-variables: false    # obs is the only switch: otherwise Boot 4.2 maps OTEL_* env vars onto these keys,
+                                        # ahead of this file, the profile and the command line
+  otlp:
+    metrics:
+      export:
+        enabled: false
+  tracing:
+    export:
+      otlp:
+        enabled: false                  # the exporter only; management.tracing.export.enabled also gates the W3C propagators
+  logging:
+    export:
+      otlp:
+        enabled: false                  # ADR-006: logs go to stdout (awslogs on AWS), never over OTLP
