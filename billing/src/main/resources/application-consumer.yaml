@@ -1,0 +1,4 @@
+# Spring profile consumer (ADR-005): turns usage-events into hourly totals with JdbcClient, never JPA.
+# It neither migrates nor validates the schema; the api profile does both (application-api.yaml).
+# B1.3 adds Doc 1's consumer settings here: enable.auto.commit=false, group.protocol=consumer,
+# max.poll.records=500 and the group billing-usage.

@@ -1,0 +1,7 @@
+# Spring profile api (ADR-005): plans, invoices, period close and re-rating, in JPA.
+spring:
+  flyway:
+    enabled: true                       # Doc 2 B4.2: Flyway runs at api start; the consumer never migrates
+  jpa:
+    hibernate:
+      ddl-auto: validate                # ADR-006: Flyway owns the schema, Hibernate only checks it
